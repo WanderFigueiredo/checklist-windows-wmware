@@ -73,6 +73,10 @@ section{margin-bottom:2.6rem;scroll-margin-top:5.5rem}
 .body{flex:1;min-width:0}
 .t{font-size:.94rem;font-weight:600;line-height:1.35}
 .cmd{font-family:var(--mono);font-size:.76rem;color:#a9bacb;background:#0d1116;border:1px solid var(--line);border-radius:4px;padding:.3rem .5rem;margin-top:.4rem;overflow-x:auto;white-space:pre}
+.where{font-size:.83rem;color:var(--ink-dim);margin-top:.42rem;display:flex;gap:.5rem}
+.where b{font-family:var(--mono);font-size:.61rem;letter-spacing:.1em;text-transform:uppercase;color:var(--ok);flex:none;padding-top:.12rem}
+.where strong{color:var(--ink);font-weight:600}
+.where .path{display:block;color:var(--ink-faint);font-size:.79rem;margin-top:.1rem}
 .sig{font-size:.84rem;color:var(--ink-dim);margin-top:.4rem;display:flex;gap:.5rem}
 .sig b{font-family:var(--mono);font-size:.61rem;letter-spacing:.1em;text-transform:uppercase;color:var(--bad);flex:none;padding-top:.12rem}
 
@@ -127,6 +131,7 @@ footer p{margin:.4rem 0}
       <h2>Verificar não é olhar. É saber o que é sinal de problema.</h2>
       <p>Cada item traz o que conferir, o comando quando existe, e — o que realmente importa — <strong>o que caracteriza anormalidade</strong>. Uma lista que só diz "verificar o disco" não ajuda ninguém às três da manhã.</p>
       <div class="legend">
+        <div><b>Onde</b><span>Em qual console o comando roda e como chegar até ele — inclusive o que precisa estar instalado ou conectado antes.</span></div>
         <div><b>Sinal ruim</b><span>O que indica que aquele item está com problema. É o critério de aprovação ou reprovação de cada verificação.</span></div>
         <div><b>Blocos 1–9</b><span>Varredura preventiva por área. Use ao assumir um ambiente, na rotina periódica ou antes de uma janela.</span></div>
         <div><b>Blocos 10–14</b><span>Triagem por sintoma. Passos em ordem, para quando o problema já apareceu.</span></div>
@@ -144,8 +149,27 @@ footer p{margin:.4rem 0}
 </div>
 
 <script>
+const CTX={
+ PS_DC:{l:"PowerShell no controlador de domínio",p:"RDP no DC → Menu Iniciar → Windows PowerShell → botão direito → Executar como administrador. Comandos Get-AD* exigem o módulo ActiveDirectory (já presente no DC)."},
+ PS_ADM:{l:"PowerShell na estação administrativa",p:"Qualquer máquina com RSAT instalado (Configurações → Aplicativos → Recursos opcionais → RSAT). Executar como administrador e usar -ComputerName para alcançar o servidor alvo."},
+ PS_SRV:{l:"PowerShell no servidor alvo",p:"Acesse por RDP (mstsc) ou execute remotamente com Invoke-Command -ComputerName. Sempre como administrador."},
+ PS_IIS:{l:"PowerShell no servidor web",p:"RDP no servidor IIS → PowerShell como administrador → Import-Module WebAdministration. O appcmd fica em C:\\Windows\\System32\\inetsrv."},
+ IISGUI:{l:"Gerenciador do IIS ou Visualizador de Eventos",p:"Execute inetmgr para o gerenciador, ou eventvwr para o log (Logs do Windows → Sistema, filtrando pela origem WAS)."},
+ CLIENT:{l:"Prompt na máquina do usuário",p:"Acesso remoto (RDP, ferramenta de suporte) ou orientando o usuário por telefone. Windows + R → cmd, ou PowerShell."},
+ PCLI:{l:"PowerCLI na sua estação",p:"Instale uma vez com Install-Module VMware.PowerCLI -Scope CurrentUser. Antes de qualquer comando: Connect-VIServer vcenter.dominio.local -Credential (Get-Credential)."},
+ VCGUI:{l:"vSphere Client (navegador)",p:"Acesse https://vcenter.dominio.local/ui e navegue pelo inventário. Alarmes ficam em Monitor → Issues and Alarms; datastores em Storage."},
+ ESXI:{l:"SSH ou console do host ESXi",p:"Habilite em vSphere Client → Host → Configure → System → Services → SSH → Start (e pare ao terminar). Conecte com ssh root@ip-do-host. Sem rede de gerência, use o DCUI pelo iLO/iDRAC."},
+ LINUX:{l:"Shell no host Linux",p:"SSH no hipervisor ou servidor Linux, como root ou com sudo."},
+ RAID:{l:"Console do controlador RAID",p:"Pelo iLO (HPE), iDRAC (Dell) ou IPMI, em Storage / Array Configuration. Ou pelo utilitário do fabricante no host: ssacli, perccli, storcli. No boot, também pelo utilitário da controladora."},
+ MON:{l:"Frontend do monitoramento",p:"No Zabbix: Data collection → Hosts e Templates para itens e gatilhos; Alerts → Actions para escalonamento; Monitoring → Problems para o que está ativo. Equivalente na ferramenta do ambiente."},
+ PROC:{l:"Sistema de chamados e mudanças",p:"Verificação de processo, não de linha de comando. Consulte o registro de incidentes, problemas e RFCs, e a base de conhecimento."}
+};
+function ctxHtml(k){
+ const c=CTX[k]; if(!c) return '';
+ return '<div class="where"><b>Onde</b><span><strong>'+c.l+'</strong><span class="path">'+c.p+'</span></span></div>';
+}
 const DATA=[
-{id:"ad", t:"Active Directory", sub:"Replicação, papéis e tempo", items:[
+{id:"ad", t:"Active Directory", sub:"Replicação, papéis e tempo", w:"PS_DC", items:[
  {t:"Replicação entre todos os DCs sem falha", c:"repadmin /replsummary", s:"Qualquer par com falha, ou última replicação bem-sucedida há mais de 24h. Acima do tombstone lifetime (180 dias), o DC não volta por replicação — precisa ser reconstruído."},
  {t:"Bateria de testes de saúde dos controladores", c:"dcdiag /v /c /e", s:"Qualquer teste reprovado no resumo final, especialmente Replications, Advertising, NetLogons e DNS."},
  {t:"Serviços essenciais de pé em cada DC", c:"Get-Service -ComputerName DC01 -Name NTDS,Netlogon,DNS,KDC,W32Time", s:"Qualquer um parado. Netlogon parado significa DC que não anuncia — o domínio 'some' para os clientes daquele site."},
@@ -158,7 +182,7 @@ const DATA=[
  {t:"Contas privilegiadas auditadas", c:"Get-ADGroupMember 'Domain Admins' -Recursive", s:"Membros inesperados, contas de serviço, ou contas privilegiadas sem logon há meses."}
 ]},
 
-{id:"dns", t:"DNS e DHCP", sub:"A causa da maioria dos incidentes de AD", items:[
+{id:"dns", t:"DNS e DHCP", sub:"A causa da maioria dos incidentes de AD", w:"PS_ADM", items:[
  {t:"Registros SRV do domínio respondendo", c:"Resolve-DnsName _ldap._tcp.dc._msdcs.dominio.local -Type SRV", s:"Ausência de resposta. Sem SRV, o cliente não localiza DC mesmo com o DC ligado e saudável."},
  {t:"Ordem dos servidores DNS nos próprios DCs", c:"Get-DnsClientServerAddress -InterfaceAlias 'Ethernet'", s:"DC apontando apenas para si mesmo — pode ficar ilhado durante a inicialização. O padrão é apontar primeiro para outro DC e por último para o loopback."},
  {t:"Aging e scavenging habilitados no servidor e na zona", c:"Get-DnsServerScavenging -ComputerName DC01", s:"Habilitado em apenas um dos dois níveis não limpa nada. Sintoma: registros obsoletos e o clássico 'acessa pelo IP mas não pelo nome'."},
@@ -167,64 +191,64 @@ const DATA=[
  {t:"Clientes recebendo DNS interno, não público", c:"Get-DhcpServerv4OptionValue -ScopeId 10.0.10.0 -OptionId 6", s:"Opção 006 com DNS público (8.8.8.8) em rede de domínio. É o erro mais destrutivo que existe nessa camada: o cliente não resolve os SRV e perde o domínio."},
  {t:"Escopos DHCP com folga de endereços", c:"Get-DhcpServerv4ScopeStatistics -ComputerName SRVDHCP", s:"Utilização acima de 85%. Pool esgotado é a causa silenciosa de 'alguns usuários não conectam'."},
  {t:"Failover de DHCP configurado e sincronizado", c:"Get-DhcpServerv4Failover -ComputerName SRVDHCP", s:"Escopo crítico sem parceiro de failover, ou estado diferente de Normal."},
- {t:"Nenhum servidor DHCP não autorizado na rede", c:"Get-DhcpServerInDC", s:"Cliente com endereço de faixa inexistente nos seus escopos — normalmente um roteador doméstico ligado indevidamente."}
+ {t:"Nenhum servidor DHCP não autorizado na rede", w:"PS_ADM", c:"Get-DhcpServerInDC", s:"Cliente com endereço de faixa inexistente nos seus escopos — normalmente um roteador doméstico ligado indevidamente."}
 ]},
 
-{id:"win", t:"Windows Server", sub:"Sistema, serviços e certificados", items:[
+{id:"win", t:"Windows Server", sub:"Sistema, serviços e certificados", w:"PS_ADM", items:[
  {t:"Serviços automáticos que não estão rodando", c:"Get-Service | Where {$_.StartType -eq 'Automatic' -and $_.Status -ne 'Running'}", s:"Qualquer serviço de negócio na lista. Atenção especial aos que não voltaram após o último reinício."},
  {t:"Espaço livre em disco, em percentual e tendência", c:"Get-CimInstance Win32_LogicalDisk -Filter \"DriveType=3\"", s:"Abaixo de 15% livre, ou tendência que projeta esgotamento em menos de 30 dias. Tendência vale mais que o valor de hoje."},
  {t:"Reinícios inesperados", c:"Get-WinEvent -FilterHashtable @{LogName='System'; Id=1074,6008}", s:"Evento 6008 (desligamento sujo) ou uptime que zerou sem mudança aprovada correspondente."},
  {t:"Certificados a expirar em 30 dias", c:"Get-ChildItem Cert:\\LocalMachine\\My | Where NotAfter -lt (Get-Date).AddDays(30)", s:"Qualquer certificado de serviço na lista. É o incidente mais evitável que existe e derruba produção num domingo."},
  {t:"Reinício pendente após patch", c:"Test-Path 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\WindowsUpdate\\Auto Update\\RebootRequired'", s:"Retorno True. Servidor com reinício pendente há semanas é bomba-relógio: reinicia sozinho na hora errada ou não volta."},
  {t:"Erros e alertas críticos nas últimas 24h", c:"Get-WinEvent -FilterHashtable @{LogName='System'; Level=1,2; StartTime=(Get-Date).AddHours(-24)}", s:"Erros repetidos do mesmo ID — evento recorrente é problema não tratado disfarçado de rotina."},
- {t:"Backup com sucesso, não apenas executado", c:"", s:"Job que terminou com aviso, ou que 'rodou' sem validação de restauração. Backup nunca testado é suposição, não proteção."},
+ {t:"Backup com sucesso, não apenas executado", w:"PROC", c:"", s:"Job que terminou com aviso, ou que 'rodou' sem validação de restauração. Backup nunca testado é suposição, não proteção."},
  {t:"Compliance de patches do mês", c:"Get-HotFix | Sort InstalledOn -Descending | Select -First 10", s:"Servidores sem atualização há mais de dois ciclos, sem justificativa registrada."},
  {t:"Contas de serviço com senha a expirar", c:"Search-ADAccount -PasswordExpiring -TimeSpan 15.00:00:00", s:"Conta de serviço na lista. Senha expirada de conta de serviço derruba application pool, agendamento e integração — tudo ao mesmo tempo."}
 ]},
 
-{id:"iis", t:"IIS", sub:"Aplicações web hospedadas", items:[
+{id:"iis", t:"IIS", sub:"Aplicações web hospedadas", w:"PS_IIS", items:[
  {t:"Sites e application pools iniciados", c:"Get-IISAppPool | Select Name, State", s:"Pool parado ou desabilitado. É a origem quase certa de erro 503 nos usuários."},
- {t:"Rapid-fail protection não disparou", c:"Get-WinEvent -FilterHashtable @{LogName='System'; ProviderName='Microsoft-Windows-WAS'}", s:"Evento de pool desabilitado após N falhas. Indica que a aplicação está falhando repetidamente ao iniciar."},
+ {t:"Rapid-fail protection não disparou", w:"IISGUI", c:"Get-WinEvent -FilterHashtable @{LogName='System'; ProviderName='Microsoft-Windows-WAS'}", s:"Evento de pool desabilitado após N falhas. Indica que a aplicação está falhando repetidamente ao iniciar."},
  {t:"Certificados dos bindings válidos e com cadeia", c:"netsh http show sslcert", s:"Certificado expirado, prestes a expirar, ou sem a cadeia intermediária — funciona no seu navegador e falha no cliente e em chamada de API."},
  {t:"Idle timeout e recycling configurados conscientemente", c:"Get-ItemProperty 'IIS:\\AppPools\\MeuPool' -Name processModel.idleTimeout", s:"Idle timeout padrão de 20 min em aplicação de uso diário — sintoma: a primeira pessoa da manhã espera 40 segundos. E recycling por tempo fixo caindo em horário comercial."},
  {t:"Consumo de memória e CPU dos processos w3wp", c:"Get-Process w3wp | Select Id, CPU, WorkingSet64", s:"Crescimento contínuo de memória entre reciclagens indica vazamento. CPU sustentada em 100% exige dump antes de reciclar."},
- {t:"Requisições lentas no log de acesso", c:"", s:"Campo time-taken com valores acima de 3000 ms recorrentes na mesma URL."}
+ {t:"Requisições lentas no log de acesso", w:"IISGUI", c:"", s:"Campo time-taken com valores acima de 3000 ms recorrentes na mesma URL."}
 ]},
 
-{id:"rede", t:"Rede", sub:"Conectividade e configuração", items:[
+{id:"rede", t:"Rede", sub:"Conectividade e configuração", w:"PS_SRV", items:[
  {t:"Nenhuma interface duplicada na mesma sub-rede", c:"Get-NetIPConfiguration | Select InterfaceAlias, IPv4Address", s:"Duas placas com endereços da mesma rede sem bond. Gera ARP flux, caminho assimétrico e retransmissão TCP — degrada só sob carga, o que dificulta o diagnóstico."},
- {t:"Bond/teaming com o outro lado configurado", c:"cat /proc/net/bonding/bond0", s:"Modo IP hash ou LACP no servidor sem EtherChannel no switch. Configurar de um lado só entrega pacote fora de ordem e piora sob carga."},
- {t:"MTU consistente fim a fim", c:"vmkping -I vmk1 -d -s 8972 <ip-storage>", s:"Falha com pacote grande e sucesso com pequeno. Sintoma na aplicação: transferência pequena funciona e a grande trava."},
+ {t:"Bond/teaming com o outro lado configurado", w:"LINUX", c:"cat /proc/net/bonding/bond0", s:"Modo IP hash ou LACP no servidor sem EtherChannel no switch. Configurar de um lado só entrega pacote fora de ordem e piora sob carga."},
+ {t:"MTU consistente fim a fim", w:"ESXI", c:"vmkping -I vmk1 -d -s 8972 <ip-storage>", s:"Falha com pacote grande e sucesso com pequeno. Sintoma na aplicação: transferência pequena funciona e a grande trava."},
  {t:"Erros e descartes por interface", c:"Get-NetAdapterStatistics | Select Name, ReceivedDiscardedPackets, OutboundDiscardedPackets", s:"Contadores de erro ou descarte subindo. Suspeite de cabo, negociação de velocidade/duplex ou uplink saturado."},
  {t:"Rotas e gateway coerentes", c:"Get-NetRoute -AddressFamily IPv4 | Sort RouteMetric", s:"Mais de uma rota default, ou métrica que manda tráfego pelo caminho errado — gera retorno assimétrico e descarte em firewall com estado."},
  {t:"Portas dos serviços críticos respondendo", c:"Test-NetConnection app -Port 443 -InformationLevel Detailed", s:"Timeout indica firewall ou rota; connection refused indica que o serviço não está escutando. A distinção resolve metade dos casos."}
 ]},
 
-{id:"vsphere", t:"VMware — cluster e hosts", sub:"Disponibilidade e capacidade", items:[
+{id:"vsphere", t:"VMware — cluster e hosts", sub:"Disponibilidade e capacidade", w:"PCLI", items:[
  {t:"Todos os hosts conectados e sem alarme", c:"Get-VMHost | Where {$_.ConnectionState -ne 'Connected'}", s:"Host desconectado, em maintenance mode esquecido, ou com alarme de hardware ativo."},
  {t:"HA habilitado e com admission control ativo", c:"Get-Cluster | Select Name, HAEnabled, HAAdmissionControlEnabled", s:"Admission control desligado — o cluster perdeu a garantia de capacidade para religar as VMs de um host que falhe."},
  {t:"DRS totalmente automatizado", c:"Get-Cluster | Select Name, DrsEnabled, DrsAutomationLevel", s:"Modo manual ou parcial. Passa meses despercebido, desbalanceia o cluster e ainda impede o esvaziamento automático no maintenance mode."},
  {t:"Regras de anti-afinidade ativas e coerentes", c:"Get-DrsRule -Cluster * | Select Name, Type, Enabled", s:"Regra desabilitada para uma manutenção e nunca reativada. Ou ausência de regra separando os dois DCs, os nós de cluster e os front-ends de balanceador — redundância aparente."},
  {t:"Capacidade de folga para perder um host", c:"Get-VMHost | Select Name, CpuUsageMhz, MemoryUsageGB", s:"Cluster acima de 75% de uso médio. Durante uma janela de manutenção você já está em N, e uma falha nesse momento não tem para onde ir."},
  {t:"Versão e build uniformes entre hosts do cluster", c:"Get-VMHost | Select Name, Version, Build", s:"Build divergente no mesmo cluster. É dívida técnica esperando virar incidente de compatibilidade."},
- {t:"Redundância de caminhos de storage", c:"esxcli storage core path list", s:"Caminho em estado dead. Perder um caminho não causa indisponibilidade e por isso passa despercebido — até perder o segundo."},
- {t:"Política de multipathing conforme o fabricante", c:"esxcli storage nmp device list", s:"Política Fixed num array ativo-ativo. Custa metade do desempenho de forma silenciosa."},
+ {t:"Redundância de caminhos de storage", w:"ESXI", c:"esxcli storage core path list", s:"Caminho em estado dead. Perder um caminho não causa indisponibilidade e por isso passa despercebido — até perder o segundo."},
+ {t:"Política de multipathing conforme o fabricante", w:"ESXI", c:"esxcli storage nmp device list", s:"Política Fixed num array ativo-ativo. Custa metade do desempenho de forma silenciosa."},
  {t:"Eventos e alarmes recentes do vCenter", c:"Get-VIEvent -MaxSamples 100 -Types Error, Warning", s:"Erros recorrentes ignorados. Frequentemente o vCenter já registrou a causa antes de o usuário abrir o chamado."}
 ]},
 
-{id:"vms", t:"VMware — VMs e datastores", sub:"O que mais gera incidente", items:[
+{id:"vms", t:"VMware — VMs e datastores", sub:"O que mais gera incidente", w:"PCLI", items:[
  {t:"Snapshots com mais de 7 dias", c:"Get-VM | Get-Snapshot | Where Created -lt (Get-Date).AddDays(-7)", s:"Qualquer snapshot na lista. Cresce sem limite previsível, degrada I/O e a consolidação fica mais cara a cada dia."},
  {t:"VMs pendentes de consolidação", c:"Get-VM | Where {$_.ExtensionData.Runtime.ConsolidationNeeded}", s:"Snapshot órfão deixado por job de backup que falhou. O sintoma é o datastore encolhendo sem explicação."},
  {t:"Espaço livre nos datastores", c:"Get-Datastore | Where {($_.FreeSpaceGB/$_.CapacityGB) -lt 0.20}", s:"Abaixo de 20% livre. Datastore cheio congela todas as VMs que vivem nele, não apenas uma."},
- {t:"Latência dos datastores", c:"esxtop (tecla u)", s:"DAVG acima de 20 ms indica storage ou caminho; KAVG acima de 2 ms indica fila no kernel."},
+ {t:"Latência dos datastores", w:"ESXI", c:"esxtop (tecla u)", s:"DAVG acima de 20 ms indica storage ou caminho; KAVG acima de 2 ms indica fila no kernel."},
  {t:"CPU Ready das VMs", c:"Get-Stat -Entity (Get-VM) -Stat cpu.ready.summation -Realtime", s:"Acima de 5% por vCPU. E atenção ao contraintuitivo: a VM costuma estar lenta por ter vCPU demais, não de menos."},
- {t:"Ballooning ou swap no host", c:"esxtop (tecla m)", s:"Ballooning é sinal amarelo; swap do host para disco é vermelho e significa cluster mal dimensionado."},
+ {t:"Ballooning ou swap no host", w:"ESXI", c:"esxtop (tecla m)", s:"Ballooning é sinal amarelo; swap do host para disco é vermelho e significa cluster mal dimensionado."},
  {t:"VMware Tools atualizado e rodando", c:"Get-VM | Where {$_.ExtensionData.Guest.ToolsStatus -ne 'toolsOk'}", s:"Tools desatualizado prejudica ballooning, quiesce de backup, shutdown gracioso e o VM Monitoring do HA."},
  {t:"Nenhuma VM com ISO montada ou reserva desnecessária", c:"Get-VM | Get-CDDrive | Where {$_.IsoPath -ne $null}", s:"São as causas mais comuns de host que não entra em maintenance mode na hora da janela."},
  {t:"Nenhum snapshot em controlador de domínio", c:"Get-VM DC* | Get-Snapshot", s:"Qualquer resultado. Reverter snapshot de DC provoca USN rollback: o DC segue autenticando e parecendo saudável enquanto está isolado da replicação."}
 ]},
 
-{id:"storage", t:"Storage físico e RAID", sub:"A camada que ninguém olha até falhar", items:[
+{id:"storage", t:"Storage físico e RAID", sub:"A camada que ninguém olha até falhar", w:"RAID", items:[
  {t:"Estado dos discos físicos e do array", c:"", s:"Disco em predictive failure, rebuild em andamento sem ninguém saber, ou array degradado. Array degradado é redundância zerada — a próxima falha é fatal."},
  {t:"Bateria/cache do controlador saudável", c:"", s:"Bateria descarregada faz o controlador desativar o write-back cache. O sintoma é queda brusca e inexplicável de desempenho de escrita."},
  {t:"Discos do array com capacidades iguais", c:"", s:"Membro menor que os demais: em RAID, cada disco contribui apenas o tamanho do menor. Capacidade comprada e inacessível."},
@@ -233,61 +257,61 @@ const DATA=[
  {t:"Cadeia de expansão conhecida e documentada", c:"", s:"Não saber que expandir capacidade exige, em ordem: crescer o volume no controlador, expandir o datastore no hypervisor, expandir o disco da VM e estender o volume dentro do sistema convidado."}
 ]},
 
-{id:"proc", t:"Monitoramento e processo", sub:"O que evita a recorrência", items:[
+{id:"proc", t:"Monitoramento e processo", sub:"O que evita a recorrência", w:"MON", items:[
  {t:"Cobertura: o que está fora do monitoramento", c:"", s:"Item crítico sem monitor — datastore, certificado, replicação, backup. O teste real: o incidente de ontem teria gerado alerta?"},
  {t:"Alertas com dependência configurada", c:"", s:"Queda de um host gerando dezenas de alertas dos serviços daquele host. Ruído treina a equipe a ignorar."},
  {t:"Alertas com tempo de sustentação e histerese", c:"", s:"Gatilho por amostra isolada gera flapping. Dispara em 90% e normaliza em 80%."},
  {t:"Todo alerta com ação definida", c:"", s:"Alerta que não gera ação. Ou vira painel, ou ganha runbook — não existe terceira opção saudável."},
  {t:"Janela de manutenção aplicada durante mudanças", c:"", s:"Alerta disparando durante patching aprovado. Desmoraliza o monitoramento e o processo ao mesmo tempo."},
  {t:"Top 10 alertas do mês revisados", c:"", s:"Mesmo alerta se repetindo. Alerta recorrente é problema não resolvido disfarçado de rotina."},
- {t:"Mudanças com rollback e ponto de não retorno escritos", c:"", s:"RFC sem plano de retorno, ou com plano que só o autor consegue executar."},
- {t:"Índice de mudanças emergenciais sob controle", c:"", s:"Proporção alta de emergenciais indica planejamento ruim, não agilidade — e é métrica que o cliente acompanha."},
- {t:"Incidentes recorrentes com problema aberto", c:"", s:"Mesmo incidente atendido várias vezes sem análise de causa raiz. Você está pagando o mesmo custo repetidamente."}
+ {t:"Mudanças com rollback e ponto de não retorno escritos", w:"PROC", c:"", s:"RFC sem plano de retorno, ou com plano que só o autor consegue executar."},
+ {t:"Índice de mudanças emergenciais sob controle", w:"PROC", c:"", s:"Proporção alta de emergenciais indica planejamento ruim, não agilidade — e é métrica que o cliente acompanha."},
+ {t:"Incidentes recorrentes com problema aberto", w:"PROC", c:"", s:"Mesmo incidente atendido várias vezes sem análise de causa raiz. Você está pagando o mesmo custo repetidamente."}
 ]},
 
-{id:"tri-acesso", t:"Triagem — usuário não acessa", sub:"Passos em ordem", flow:true, items:[
- {t:"Delimitar escopo antes de qualquer comando", c:"", s:"Um usuário ou todos? Um sistema ou todos? Um local ou a empresa? Desde quando? E principalmente: o que mudou nas últimas 48 horas."},
+{id:"tri-acesso", t:"Triagem — usuário não acessa", sub:"Passos em ordem", flow:true, w:"CLIENT", items:[
+ {t:"Delimitar escopo antes de qualquer comando", w:"PROC", c:"", s:"Um usuário ou todos? Um sistema ou todos? Um local ou a empresa? Desde quando? E principalmente: o que mudou nas últimas 48 horas."},
  {t:"Conferir configuração de rede do cliente", c:"ipconfig /all", s:"Endereço 169.254.x.x indica DHCP sem resposta. DNS público em rede de domínio quebra tudo."},
  {t:"Resolver o nome e conferir se o IP é o esperado", c:"Resolve-DnsName app.dominio.local", s:"Não resolver, ou resolver para IP de servidor antigo — registro obsoleto engana porque 'o DNS está funcionando'."},
  {t:"Testar a porta, não o ping", c:"Test-NetConnection app -Port 443", s:"Timeout aponta firewall ou rota; refused aponta serviço fora do ar."},
- {t:"Verificar se há serviço escutando no servidor", c:"Get-NetTCPConnection -State Listen", s:"Nada escutando na porta encerra a discussão: é serviço, não rede."},
- {t:"Testar pelo localhost, no próprio servidor", c:"Invoke-WebRequest http://localhost/ -UseBasicParsing", s:"Funciona local e não remoto: o problema está no caminho. Não funciona nem local: é a aplicação."},
- {t:"Conferir certificado, autenticação e permissão", c:"", s:"TCP conecta mas retorna 401, 403 ou erro de certificado."},
- {t:"Consultar o monitoramento e o registro de mudanças", c:"", s:"Se o monitoramento não viu, existe lacuna de cobertura — isso vira ação de melhoria no fechamento do chamado."}
+ {t:"Verificar se há serviço escutando no servidor", w:"PS_SRV", c:"Get-NetTCPConnection -State Listen", s:"Nada escutando na porta encerra a discussão: é serviço, não rede."},
+ {t:"Testar pelo localhost, no próprio servidor", w:"PS_SRV", c:"Invoke-WebRequest http://localhost/ -UseBasicParsing", s:"Funciona local e não remoto: o problema está no caminho. Não funciona nem local: é a aplicação."},
+ {t:"Conferir certificado, autenticação e permissão", w:"PS_SRV", c:"", s:"TCP conecta mas retorna 401, 403 ou erro de certificado."},
+ {t:"Consultar o monitoramento e o registro de mudanças", w:"MON", c:"", s:"Se o monitoramento não viu, existe lacuna de cobertura — isso vira ação de melhoria no fechamento do chamado."}
 ]},
 
-{id:"tri-lenta", t:"Triagem — VM ou servidor lento", sub:"Passos em ordem", flow:true, items:[
+{id:"tri-lenta", t:"Triagem — VM ou servidor lento", sub:"Passos em ordem", flow:true, w:"PCLI", items:[
  {t:"Delimitar: só essa VM, todas do host, ou todas do datastore?", c:"", s:"Cada resposta aponta para um lado diferente. Pular esta etapa custa horas."},
- {t:"Ignorar o Gerenciador de Tarefas de dentro da VM", c:"", s:"A VM não enxerga a competição por recurso. O diagnóstico se faz do lado do hypervisor."},
- {t:"Verificar CPU Ready e co-stop", c:"esxtop (tecla c)", s:"%RDY acima de 5% por vCPU indica contenção; %CSTP alto indica VM SMP grande demais para o cluster."},
- {t:"Verificar ballooning e swap do host", c:"esxtop (tecla m)", s:"Swap para disco é o pior sinal: o hypervisor está paginando memória de VM sem o sistema convidado saber."},
- {t:"Separar latência de storage de latência de fila", c:"esxtop (tecla u)", s:"DAVG alto é storage ou caminho; KAVG alto é fila do HBA ou LUN sobrecarregada."},
+ {t:"Ignorar o Gerenciador de Tarefas de dentro da VM", w:"VCGUI", c:"", s:"A VM não enxerga a competição por recurso. O diagnóstico se faz do lado do hypervisor."},
+ {t:"Verificar CPU Ready e co-stop", w:"ESXI", c:"esxtop (tecla c)", s:"%RDY acima de 5% por vCPU indica contenção; %CSTP alto indica VM SMP grande demais para o cluster."},
+ {t:"Verificar ballooning e swap do host", w:"ESXI", c:"esxtop (tecla m)", s:"Swap para disco é o pior sinal: o hypervisor está paginando memória de VM sem o sistema convidado saber."},
+ {t:"Separar latência de storage de latência de fila", w:"ESXI", c:"esxtop (tecla u)", s:"DAVG alto é storage ou caminho; KAVG alto é fila do HBA ou LUN sobrecarregada."},
  {t:"Verificar snapshot ativo na VM", c:"Get-VM SRV01 | Get-Snapshot", s:"Snapshot aberto degrada I/O proporcionalmente ao tamanho e à profundidade da cadeia."},
  {t:"Conferir limits e shares configurados", c:"", s:"Um limit em MHz esquecido é cruel: a VM parece ociosa e está sendo estrangulada."},
- {t:"Só então entrar no sistema convidado", c:"", s:"Aplicação, banco de dados, antivírus sem exclusão, disco fragmentado."}
+ {t:"Só então entrar no sistema convidado", w:"PS_SRV", c:"", s:"Aplicação, banco de dados, antivírus sem exclusão, disco fragmentado."}
 ]},
 
-{id:"tri-web", t:"Triagem — site fora do ar (IIS)", sub:"Passos em ordem", flow:true, items:[
+{id:"tri-web", t:"Triagem — site fora do ar (IIS)", sub:"Passos em ordem", flow:true, w:"PS_IIS", items:[
  {t:"Identificar o código de erro exato", c:"", s:"503 é application pool; 500 é aplicação; 502.5 é o processo que não sobe; 404.17 é handler não registrado."},
  {t:"Se 503, verificar o estado do pool", c:"Get-IISAppPool | Select Name, State", s:"Pool parado. Verifique se foi rapid-fail ou senha de conta de serviço expirada."},
  {t:"Consultar o log do WAS no Event Viewer", c:"Get-WinEvent -FilterHashtable @{LogName='System'; ProviderName='Microsoft-Windows-WAS'}", s:"O evento diz o motivo da parada — é a diferença entre reciclar e trocar senha."},
  {t:"Listar requisições travadas antes de agir", c:"appcmd list requests /elapsed:10000", s:"Requisição rodando há mais de 10 segundos costuma entregar a causa direto."},
  {t:"Coletar dump antes de reciclar", c:"procdump -ma <PID>", s:"Reciclar primeiro apaga a evidência. O problema volta amanhã sem análise possível."},
- {t:"Verificar o banco de dados por trás", c:"", s:"Consulta lenta ou deadlock aparece como IIS travado. Descartar antes de culpar a aplicação."},
+ {t:"Verificar o banco de dados por trás", w:"PS_SRV", c:"", s:"Consulta lenta ou deadlock aparece como IIS travado. Descartar antes de culpar a aplicação."},
  {t:"Reciclar, comunicar e abrir problema", c:"Restart-WebAppPool -Name 'MeuPool'", s:"Reciclar é contorno. Sem análise de causa raiz, o incidente é semanal."}
 ]},
 
-{id:"tri-disco", t:"Triagem — datastore ou disco cheio", sub:"Passos em ordem", flow:true, items:[
- {t:"NÃO responder à pergunta pendente das VMs", c:"", s:"Responder 'abortar' antes de liberar espaço mata a VM. Espaço primeiro, pergunta depois."},
+{id:"tri-disco", t:"Triagem — datastore ou disco cheio", sub:"Passos em ordem", flow:true, w:"PCLI", items:[
+ {t:"NÃO responder à pergunta pendente das VMs", w:"VCGUI", c:"", s:"Responder 'abortar' antes de liberar espaço mata a VM. Espaço primeiro, pergunta depois."},
  {t:"Identificar o consumidor", c:"Get-VM | Get-Snapshot | Sort SizeGB -Descending", s:"Snapshot antigo, disco órfão de VM excluída, ISOs esquecidas, arquivos de swap."},
- {t:"Liberar espaço pelo caminho de menor risco", c:"", s:"Apagar ISOs e arquivos órfãos, Storage vMotion de uma VM não crítica, e pedir expansão de LUN em paralelo."},
- {t:"Retomar as VMs pausadas e validar a aplicação", c:"", s:"Validar de fato, com teste funcional — não apenas confirmar que a VM está ligada."},
+ {t:"Liberar espaço pelo caminho de menor risco", w:"VCGUI", c:"", s:"Apagar ISOs e arquivos órfãos, Storage vMotion de uma VM não crítica, e pedir expansão de LUN em paralelo."},
+ {t:"Retomar as VMs pausadas e validar a aplicação", w:"VCGUI", c:"", s:"Validar de fato, com teste funcional — não apenas confirmar que a VM está ligada."},
  {t:"Consolidar somente em janela de menor uso", c:"Get-VM SRV01 | Get-Snapshot | Remove-Snapshot", s:"A consolidação é intensiva em I/O e proporcional ao tempo que o snapshot ficou aberto. Pode levar horas."},
- {t:"Abrir problema, não apenas fechar o incidente", c:"", s:"A pergunta que importa não é 'como liberei espaço', é 'por que existia snapshot de 40 dias'."}
+ {t:"Abrir problema, não apenas fechar o incidente", w:"PROC", c:"", s:"A pergunta que importa não é 'como liberei espaço', é 'por que existia snapshot de 40 dias'."}
 ]},
 
-{id:"pre", t:"Antes e depois de uma mudança", sub:"O que separa mudança de acidente", flow:true, items:[
- {t:"Fotografar o estado atual e guardar a saída", c:"Export-Clixml antes.xml", s:"Sem o estado anterior, você não prova depois que o problema já existia, nem sabe ao certo o que restaurar."},
+{id:"pre", t:"Antes e depois de uma mudança", sub:"O que separa mudança de acidente", flow:true, w:"PROC", items:[
+ {t:"Fotografar o estado atual e guardar a saída", w:"PS_ADM", c:"Export-Clixml antes.xml", s:"Sem o estado anterior, você não prova depois que o problema já existia, nem sabe ao certo o que restaurar."},
  {t:"Backup validado, com restauração testada", c:"", s:"Backup que existe mas nunca foi restaurado é suposição. Em operação irreversível, isso é inaceitável."},
  {t:"Ponto de não retorno definido por escrito", c:"", s:"Sem ele, às 4h da manhã, com metade aplicado, alguém improvisa a decisão mais cara da noite."},
  {t:"Plano executável por outra pessoa", c:"", s:"Se só o autor consegue executar, o plano está mal escrito — e ninguém pode substituí-lo se ele passar mal."},
@@ -311,6 +335,7 @@ DATA.forEach((sec,i)=>{
   sec.items.forEach(it=>{
     h+='<div class="item" data-sec="'+sec.id+'" role="checkbox" aria-checked="false" tabindex="0">'
      + '<span class="box">✓</span><div class="body"><div class="t">'+it.t+'</div>'
+     + ctxHtml(it.w||sec.w)
      + (it.c?'<div class="cmd">'+it.c.replace(/</g,'&lt;')+'</div>':'')
      + '<div class="sig"><b>Sinal ruim</b><span>'+it.s+'</span></div></div></div>';
   });
